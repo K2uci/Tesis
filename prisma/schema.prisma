@@ -1,0 +1,436 @@
+// Modelo de datos del Portal Web de Gestión de Pedidos - MIPYME La Markesina
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum EstadoPedido {
+  PENDIENTE
+  CONFIRMADO
+  EN_PREPARACION
+  DESPACHADO
+  ENTREGADO
+  CANCELADO
+}
+
+enum EstadoCotizacion {
+  BORRADOR
+  ENVIADA
+  ACEPTADA
+  RECHAZADA
+  CONVERTIDA
+}
+
+enum EstadoFactura {
+  EMITIDA
+  ANULADA
+}
+
+enum EstadoCobro {
+  PENDIENTE
+  PARCIAL
+  PAGADA
+}
+
+enum EstadoPago {
+  REGISTRADO
+  ANULADO
+}
+
+enum TipoMovimiento {
+  ENTRADA
+  SALIDA
+  AJUSTE
+}
+
+enum Moneda {
+  CUP
+  USD
+}
+
+model Rol {
+  id          Int       @id @default(autoincrement())
+  nombre      String    @unique
+  descripcion String?
+  permisos    String[]
+  activo      Boolean   @default(true)
+  usuarios    Usuario[]
+}
+
+model Usuario {
+  id           Int      @id @default(autoincrement())
+  nombre       String
+  usuario      String   @unique
+  correo       String?
+  passwordHash String
+  rolId        Int
+  rol          Rol      @relation(fields: [rolId], references: [id])
+  clienteId    Int?     @unique
+  cliente      Cliente? @relation("UsuarioCliente", fields: [clienteId], references: [id])
+  activo       Boolean  @default(true)
+  creadoEn     DateTime @default(now())
+
+  clientesAsignados Cliente[]    @relation("GestorCliente")
+  pedidos           Pedido[]
+  cotizaciones      Cotizacion[]
+  facturas          Factura[]
+  auditorias        Auditoria[]
+}
+
+model Cliente {
+  id             Int       @id @default(autoincrement())
+  nombre         String
+  identificacion String    @unique
+  telefono       String?
+  direccion      String?
+  correo         String?
+  activo         Boolean   @default(true)
+  gestorId       Int?
+  gestor         Usuario?  @relation("GestorCliente", fields: [gestorId], references: [id])
+  creadoEn       DateTime  @default(now())
+  usuarioPortal  Usuario?  @relation("UsuarioCliente")
+
+  pedidos      Pedido[]
+  cotizaciones Cotizacion[]
+  facturas     Factura[]
+}
+
+model Categoria {
+  id          Int        @id @default(autoincrement())
+  nombre      String     @unique
+  descripcion String?
+  activo      Boolean    @default(true)
+  productos   Producto[]
+}
+
+model Producto {
+  id              Int       @id @default(autoincrement())
+  codigo          String    @unique
+  nombre          String
+  descripcion     String?
+  categoriaId     Int
+  categoria       Categoria @relation(fields: [categoriaId], references: [id])
+  unidad          String    @default("unidad")
+  precioCUP       Decimal   @default(0) @db.Decimal(14, 2)
+  precioUSD       Decimal   @default(0) @db.Decimal(14, 2)
+  imagen          String?
+  disponible      Boolean   @default(true)
+  activo          Boolean   @default(true)
+  existenciaMinima Int      @default(0)
+  requiereLote    Boolean   @default(false)
+
+  proveedores ProveedorProducto[]
+  existencias Existencia[]
+  lotes       Lote[]
+  movimientos MovimientoInventario[]
+  pedidoDet   PedidoDetalle[]
+  cotizacionDet CotizacionDetalle[]
+  recepcionDet RecepcionDetalle[]
+  reservas    ReservaPedido[]
+}
+
+model Proveedor {
+  id             Int      @id @default(autoincrement())
+  nombre         String
+  identificacion String?
+  telefono       String?
+  correo         String?
+  direccion      String?
+  activo         Boolean  @default(true)
+
+  productos  ProveedorProducto[]
+  recepciones Recepcion[]
+}
+
+model ProveedorProducto {
+  proveedorId Int
+  productoId  Int
+  proveedor   Proveedor @relation(fields: [proveedorId], references: [id])
+  producto    Producto  @relation(fields: [productoId], references: [id])
+
+  @@id([proveedorId, productoId])
+}
+
+model Almacen {
+  id        Int      @id @default(autoincrement())
+  nombre    String   @unique
+  direccion String?
+  activo    Boolean  @default(true)
+
+  existencias Existencia[]
+  lotes       Lote[]
+  movimientos MovimientoInventario[]
+  recepciones Recepcion[]
+  reservas    ReservaPedido[]
+}
+
+model Existencia {
+  id         Int      @id @default(autoincrement())
+  productoId Int
+  almacenId  Int
+  cantidad   Int      @default(0)
+  reservada  Int      @default(0)
+  producto   Producto @relation(fields: [productoId], references: [id])
+  almacen    Almacen  @relation(fields: [almacenId], references: [id])
+
+  @@unique([productoId, almacenId])
+}
+
+model Lote {
+  id          Int       @id @default(autoincrement())
+  productoId  Int
+  almacenId   Int
+  codigo      String
+  vencimiento DateTime?
+  cantidad    Int       @default(0)
+  producto    Producto  @relation(fields: [productoId], references: [id])
+  almacen     Almacen   @relation(fields: [almacenId], references: [id])
+
+  @@unique([productoId, almacenId, codigo])
+}
+
+model MovimientoInventario {
+  id         Int            @id @default(autoincrement())
+  productoId Int
+  almacenId  Int
+  tipo       TipoMovimiento
+  cantidad   Int
+  saldo      Int
+  motivo     String?
+  referencia String?
+  usuarioId  Int?
+  fecha      DateTime       @default(now())
+  producto   Producto       @relation(fields: [productoId], references: [id])
+  almacen    Almacen        @relation(fields: [almacenId], references: [id])
+}
+
+model Recepcion {
+  id            Int      @id @default(autoincrement())
+  numero        String   @unique
+  proveedorId   Int
+  almacenId     Int
+  fecha         DateTime @default(now())
+  observaciones String?
+  usuarioId     Int?
+  proveedor     Proveedor @relation(fields: [proveedorId], references: [id])
+  almacen       Almacen   @relation(fields: [almacenId], references: [id])
+  detalles      RecepcionDetalle[]
+}
+
+model RecepcionDetalle {
+  id          Int       @id @default(autoincrement())
+  recepcionId Int
+  productoId  Int
+  cantidad    Int
+  lote        String?
+  vencimiento DateTime?
+  recepcion   Recepcion @relation(fields: [recepcionId], references: [id], onDelete: Cascade)
+  producto    Producto  @relation(fields: [productoId], references: [id])
+}
+
+model TipoCambio {
+  id        Int      @id @default(autoincrement())
+  valor     Decimal  @db.Decimal(14, 4) // CUP por 1 USD
+  vigenteDesde DateTime @default(now())
+  usuarioId Int?
+}
+
+model Cotizacion {
+  id            Int              @id @default(autoincrement())
+  numero        String           @unique
+  clienteId     Int
+  gestorId      Int?
+  moneda        Moneda           @default(CUP)
+  estado        EstadoCotizacion @default(BORRADOR)
+  fecha         DateTime         @default(now())
+  vigenteHasta  DateTime?
+  descuentoPct  Decimal          @default(0) @db.Decimal(5, 2)
+  subtotal      Decimal          @default(0) @db.Decimal(14, 2)
+  descuento     Decimal          @default(0) @db.Decimal(14, 2)
+  total         Decimal          @default(0) @db.Decimal(14, 2)
+  observaciones String?
+  pedidoId      Int?             @unique
+  cliente       Cliente          @relation(fields: [clienteId], references: [id])
+  gestor        Usuario?         @relation(fields: [gestorId], references: [id])
+  detalles      CotizacionDetalle[]
+}
+
+model CotizacionDetalle {
+  id             Int        @id @default(autoincrement())
+  cotizacionId   Int
+  productoId     Int
+  cantidad       Int
+  precioUnitario Decimal    @db.Decimal(14, 2)
+  descuentoPct   Decimal    @default(0) @db.Decimal(5, 2)
+  subtotal       Decimal    @db.Decimal(14, 2)
+  cotizacion     Cotizacion @relation(fields: [cotizacionId], references: [id], onDelete: Cascade)
+  producto       Producto   @relation(fields: [productoId], references: [id])
+}
+
+model Pedido {
+  id                  Int          @id @default(autoincrement())
+  numero              String       @unique
+  clienteId           Int
+  gestorId            Int?
+  moneda              Moneda       @default(CUP)
+  estado              EstadoPedido @default(PENDIENTE)
+  fecha               DateTime     @default(now())
+  descuentoPct        Decimal      @default(0) @db.Decimal(5, 2)
+  subtotal            Decimal      @default(0) @db.Decimal(14, 2)
+  descuento           Decimal      @default(0) @db.Decimal(14, 2)
+  total               Decimal      @default(0) @db.Decimal(14, 2)
+  condiciones         String?
+  observaciones       String?
+  origenPortal        Boolean      @default(false)
+  motivoCancelacion   String?
+  // Preparación, despacho y entrega
+  inicioPreparacion   DateTime?
+  finPreparacion      DateTime?
+  fechaDespacho       DateTime?
+  fechaEntrega        DateTime?
+  resultadoEntrega    String?
+  direccionEntrega    String?
+  fechaPrevistaEntrega DateTime?
+  responsableEntrega  String?
+  observacionesEntrega String?
+
+  cliente     Cliente  @relation(fields: [clienteId], references: [id])
+  gestor      Usuario? @relation(fields: [gestorId], references: [id])
+  detalles    PedidoDetalle[]
+  historial   PedidoHistorial[]
+  incidencias IncidenciaEntrega[]
+  reservas    ReservaPedido[]
+  facturas    Factura[]
+}
+
+model PedidoDetalle {
+  id             Int      @id @default(autoincrement())
+  pedidoId       Int
+  productoId     Int
+  cantidad       Int
+  precioUnitario Decimal  @db.Decimal(14, 2)
+  descuentoPct   Decimal  @default(0) @db.Decimal(5, 2)
+  subtotal       Decimal  @db.Decimal(14, 2)
+  pedido         Pedido   @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  producto       Producto @relation(fields: [productoId], references: [id])
+}
+
+model PedidoHistorial {
+  id             Int           @id @default(autoincrement())
+  pedidoId       Int
+  estadoAnterior EstadoPedido?
+  estadoNuevo    EstadoPedido
+  fecha          DateTime      @default(now())
+  usuarioId      Int?
+  observacion    String?
+  pedido         Pedido        @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+}
+
+model ReservaPedido {
+  id         Int      @id @default(autoincrement())
+  pedidoId   Int
+  productoId Int
+  almacenId  Int
+  cantidad   Int
+  pedido     Pedido   @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  producto   Producto @relation(fields: [productoId], references: [id])
+  almacen    Almacen  @relation(fields: [almacenId], references: [id])
+}
+
+model IncidenciaEntrega {
+  id          Int      @id @default(autoincrement())
+  pedidoId    Int
+  tipo        String
+  descripcion String
+  fecha       DateTime @default(now())
+  usuarioId   Int?
+  pedido      Pedido   @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+}
+
+model Factura {
+  id               Int           @id @default(autoincrement())
+  numero           String        @unique
+  pedidoId         Int
+  clienteId        Int
+  gestorId         Int?
+  moneda           Moneda
+  tipoCambio       Decimal       @db.Decimal(14, 4)
+  fecha            DateTime      @default(now())
+  subtotal         Decimal       @db.Decimal(14, 2)
+  descuento        Decimal       @default(0) @db.Decimal(14, 2)
+  total            Decimal       @db.Decimal(14, 2)
+  estado           EstadoFactura @default(EMITIDA)
+  estadoCobro      EstadoCobro   @default(PENDIENTE)
+  motivoAnulacion  String?
+  observaciones    String?
+  // Datos incorporados al documento (instantánea)
+  clienteNombre    String
+  clienteIdent     String
+  clienteDireccion String?
+  gestorNombre     String?
+
+  pedido   Pedido  @relation(fields: [pedidoId], references: [id])
+  cliente  Cliente @relation(fields: [clienteId], references: [id])
+  gestor   Usuario? @relation(fields: [gestorId], references: [id])
+  detalles FacturaDetalle[]
+  pagos    Pago[]
+}
+
+model FacturaDetalle {
+  id             Int     @id @default(autoincrement())
+  facturaId      Int
+  codigo         String
+  descripcion    String
+  cantidad       Int
+  precioUnitario Decimal @db.Decimal(14, 2)
+  descuentoPct   Decimal @default(0) @db.Decimal(5, 2)
+  subtotal       Decimal @db.Decimal(14, 2)
+  factura        Factura @relation(fields: [facturaId], references: [id], onDelete: Cascade)
+}
+
+model MetodoPago {
+  id     Int     @id @default(autoincrement())
+  nombre String  @unique
+  activo Boolean @default(true)
+  pagos  Pago[]
+}
+
+model Pago {
+  id               Int        @id @default(autoincrement())
+  facturaId        Int
+  metodoPagoId     Int
+  fecha            DateTime   @default(now())
+  importe          Decimal    @db.Decimal(14, 2) // en la moneda del pago
+  moneda           Moneda
+  tasaCambio       Decimal    @db.Decimal(14, 4)
+  importeFactura   Decimal    @db.Decimal(14, 2) // equivalente en la moneda de la factura
+  referencia       String?
+  estado           EstadoPago @default(REGISTRADO)
+  motivoAnulacion  String?
+  usuarioId        Int?
+  factura          Factura    @relation(fields: [facturaId], references: [id])
+  metodoPago       MetodoPago @relation(fields: [metodoPagoId], references: [id])
+}
+
+model Contador {
+  clave String @id
+  valor Int    @default(0)
+}
+
+model Auditoria {
+  id        Int      @id @default(autoincrement())
+  fecha     DateTime @default(now())
+  usuarioId Int?
+  accion    String
+  entidad   String
+  entidadId String?
+  detalle   Json?
+  usuario   Usuario? @relation(fields: [usuarioId], references: [id])
+
+  @@index([entidad, entidadId])
+  @@index([usuarioId])
+}
